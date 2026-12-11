@@ -1,0 +1,186 @@
+import { useState } from "react";
+import Landing from "./components/Landing.jsx";
+import { PrimaryButton, SecondaryButton, NavButton, ActionCard } from "./components/Buttons.jsx";
+const API = "http://127.0.0.1:8000";
+
+export default function App() {
+  const [page, setPage] = useState("home");
+  const [mode, setMode] = useState("reg");
+  const [roll_no, setRoll] = useState("");
+  const [name, setName] = useState("");
+  const [branch, setBranch] = useState("CSE");
+  const [year, setYear] = useState("2nd");
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState("");
+  const [user, setUser] = useState(null);
+  const [forms, setForms] = useState([]);
+  const [attendance, setAttendance] = useState([]);
+  const [formType, setFormType] = useState("Scholarship Form");
+  const [loading, setLoading] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [showPass, setShowPass] = useState(false);
+  const [oldPass, setOldPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [showFace, setShowFace] = useState(false);
+
+  const initials = (user?.name || name || "Paras Yadav").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
+
+  function goLogin() { setMode("login"); setMsg(""); setPage("login"); window.scrollTo(0,0); }
+  function goRegister() { setMode("reg"); setMsg(""); setPage("login"); window.scrollTo(0,0); }
+
+  async function doAuth() {
+    if (!roll_no.trim()) { setMsg("Pehle Roll No daal bhai!"); return; }
+    if (mode === "reg" && !name.trim()) { setMsg("Name bhi daal!"); return; }
+    const pass = password || `${roll_no}@123`;
+    setLoading(true); setMsg("Please wait...");
+    try {
+      const url = mode === "reg" ? "/auth/register" : "/auth/login";
+      const body = mode === "reg" ? { roll_no, name, branch, year, password: pass } : { roll_no, password: pass };
+      const r = await fetch(API + url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const d = await r.json();
+      if (!r.ok) { setMsg(d.detail || "Error"); setLoading(false); return; }
+      if (mode === "reg") { setMsg("Registered! Ab Login kar."); setMode("login"); }
+      else { setUser(d.student); setMsg(""); setPage("dash"); loadForms(roll_no); loadAttendance(roll_no); }
+    } catch { setMsg("Backend nahi chal raha! uvicorn chalu hai?"); }
+    setLoading(false);
+  }
+  async function loadForms(rno = roll_no) { try { const r = await fetch(`${API}/forms?roll_no=${rno}`); const data = await r.json(); if (Array.isArray(data)) setForms(data); } catch {} }
+  async function loadAttendance(rno = roll_no) { try { const r = await fetch(`${API}/attendance?roll_no=${rno}`); const data = await r.json(); if (Array.isArray(data)) setAttendance(data); } catch {} }
+  async function applyForm() { const r = await fetch(API + "/forms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roll_no, form_type: formType }) }); if (r.ok) loadForms(); }
+  async function changePassword() {
+    if (!oldPass || !newPass) { alert("Dono password daal"); return; }
+    const r = await fetch(API + "/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roll_no, old_password: oldPass, new_password: newPass }) });
+    const d = await r.json();
+    if (r.ok) { setShowPass(false); setOldPass(""); setNewPass(""); alert("Password Changed!"); } else alert(d.detail || "Error");
+  }
+  function downloadReport() {
+    if (attendance.length === 0) { alert("Abhi koi attendance record nahi hai."); return; }
+    const csv = "id,date,status\n" + attendance.map(a => `${a.id},${a.date},${a.status}`).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${roll_no}_attendance.csv`; a.click();
+  }
+
+  const Modal = ({ onClose, children }) => (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:99,padding:16}} onClick={onClose}>
+      <div style={{background:"white",borderRadius:20,overflow:"hidden",width:400,maxWidth:"100%"}} onClick={e=>e.stopPropagation()}>{children}</div>
+    </div>
+  );
+  const ProfileModal = () => (
+    <Modal onClose={()=>setShowProfile(false)}>
+      <div style={{background:"linear-gradient(135deg,#7c3aed,#4f46e5)",padding:28,textAlign:"center",color:"white"}}>
+        <div style={{width:90,height:90,borderRadius:"50%",background:"white",color:"#4f46e5",fontSize:30,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto"}}>{initials}</div>
+        <h2 style={{marginTop:12}}>{user?.name || name || "Paras Yadav"}</h2><p style={{fontSize:13,opacity:0.9}}>Student • {year} Year • {branch}</p>
+      </div>
+      <div style={{padding:20}}>
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"10px 0",borderBottom:"1px solid #f1f5f9"}}><span>🎓 Roll No</span><b>{roll_no}</b></div>
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"10px 0",borderBottom:"1px solid #f1f5f9"}}><span>📚 Branch</span><b>{branch}</b></div>
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"10px 0"}}><span>📅 Year</span><b>{year}</b></div>
+        <button onClick={()=>setShowProfile(false)} style={{width:"100%",padding:11,marginTop:10,border:"none",borderRadius:10,background:"#4f46e5",color:"white",fontWeight:700,cursor:"pointer"}}>Close</button>
+      </div>
+    </Modal>
+  );
+
+  // ===== HOME - SURABHI WALA FRONT PAGE =====
+  if (page === "home") return <Landing onLogin={goLogin} onRegister={goRegister} />;
+
+  if (page === "login") return (
+    <div className="page"><div className="login-wrap">
+      <button onClick={()=>setPage("home")} style={{position:"absolute",top:16,left:16,padding:"8px 14px",border:"none",background:"white",borderRadius:10,cursor:"pointer",fontWeight:700}}>← Back to Home</button>
+      <div className="login-card">
+        <div className="login-left"><h2>Face Recognition<br/>Attendance</h2><p>Secure • Fast • Contactless attendance for students using AI-Powered face recognition.</p><div className="login-ill"><div className="face">🧑‍🎓</div></div><div>🛡️ AttendIQ</div></div>
+        <div className="login-right">
+          <div className="tabs"><button type="button" className={mode==="reg"?"active":""} onClick={()=>{setMode("reg"); setMsg("");}}>Register</button><button type="button" className={mode==="login"?"active":""} onClick={()=>{setMode("login"); setMsg("");}}>Login</button></div>
+          <h3>{mode==="reg"?"Create Your Student Account":"Welcome Back"}</h3>
+          <label>Roll No</label><input value={roll_no} onChange={e=>setRoll(e.target.value)} placeholder="eg. 21CS10045" />
+          {mode==="reg" && (<><label>Name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="eg. Alex Johnson" /><label>Branch</label><select value={branch} onChange={e=>setBranch(e.target.value)}><option>CSE</option><option>ECE</option><option>ME</option><option>CE</option></select><label>Year</label><select value={year} onChange={e=>setYear(e.target.value)}><option>1st</option><option>2nd</option><option>3rd</option><option>4th</option></select></>)}
+          <label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••" />
+          <button className="btn" onClick={doAuth} disabled={loading}>{loading ? "Please wait..." : mode==="reg"?"Register":"Login"}</button>
+          <div style={{textAlign:"center",marginTop:10,fontSize:12,fontWeight:600,color:"green"}}>{msg}</div>
+        </div>
+      </div>
+    </div></div>
+  );
+
+  if (page === "dash") return (
+    <div className="page"><div className="dash-wrap">
+      <div style={{background:"white",display:"flex",justifyContent:"space-between",alignItems:"center",padding:"16px 22px",borderBottom:"1px solid #eef2ff",position:"sticky",top:0,zIndex:10}}>
+        <div style={{display:"flex",gap:6,alignItems:"center"}}>
+          <b style={{color:"#4f46e5",marginRight:10}}>🎓 CollegeAttend</b>
+          <NavButton active={page==="dash"} onClick={()=>setPage("dash")}>Dashboard</NavButton>
+          <NavButton active={page==="cal"} onClick={()=>{setPage("cal"); loadAttendance(); loadForms();}}>Attendance</NavButton>
+          <NavButton active={page==="cal"} onClick={()=>{setPage("cal"); loadForms();}}>Calendar</NavButton>
+          <NavButton active={page==="cal"} onClick={()=>{setPage("cal"); loadForms();}}>Forms</NavButton>
+          <NavButton active={page==="home"} onClick={()=>setPage("home")}>Home</NavButton>
+        </div>
+        <div style={{display:"flex",gap:12,alignItems:"center"}}><span>🔔</span><span style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer"}} onClick={()=>setShowProfile(true)}>Welcome back, <b>{user?.name || name || "Paras Yadav"}</b> <span style={{width:36,height:36,borderRadius:"50%",background:"#4f46e5",color:"white",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800}}>{initials}</span></span></div>
+      </div>
+      <div style={{display:"flex",gap:20,padding:22}}>
+        <div style={{width:300,flexShrink:0}}>
+          <div style={{background:"white",borderRadius:16,overflow:"hidden",border:"1px solid #e2e8f0"}}>
+            <div style={{background:"linear-gradient(135deg,#7c3aed,#4f46e5)",padding:"24px 16px",textAlign:"center",color:"white"}}>
+              <div style={{width:85,height:85,borderRadius:"50%",background:"white",color:"#4f46e5",fontSize:28,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto"}}>{initials}</div>
+              <h2 style={{marginTop:10,fontSize:20}}>{user?.name || name || "Paras Yadav"}</h2><p style={{fontSize:12,opacity:0.9}}>2nd Year • Computer Science</p>
+            </div>
+            <div style={{padding:16}}>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"8px 0",borderBottom:"1px solid #f1f5f9"}}><span>Roll No</span><b>{roll_no || "102"}</b></div>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"8px 0",borderBottom:"1px solid #f1f5f9"}}><span>Branch</span><b>{branch}</b></div>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"8px 0"}}><span>Year</span><b>{year}</b></div>
+              <div style={{marginTop:10}}><PrimaryButton onClick={()=>setShowProfile(true)}>View Full Profile →</PrimaryButton></div>
+              <div style={{marginTop:8}}><SecondaryButton onClick={downloadReport}>⬇ Download Report</SecondaryButton></div>
+            </div>
+          </div>
+          <div style={{background:"#0f172a",color:"white",borderRadius:16,padding:16,marginTop:14}}><div style={{display:"flex",justifyContent:"space-between"}}><span>🔥 Attendance Streak</span><span style={{background:"#f97316",padding:"2px 8px",borderRadius:20,fontSize:11}}>7 Days</span></div><h1 style={{fontSize:36,margin:"10px 0"}}>7 Days</h1><p style={{fontSize:11,opacity:0.7}}>Keep it up! Consistent for 7 days</p></div>
+        </div>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:14}}>
+            <div style={{background:"linear-gradient(135deg,#6366f1,#8b5cf6)",color:"white",padding:18,borderRadius:14}}><span style={{fontSize:12}}>Overall Attendance</span><h1>86%</h1><small>Present this month • +3.2% ↑</small></div>
+            <div style={{background:"linear-gradient(135deg,#f97316,#fb923c)",color:"white",padding:18,borderRadius:14}}><span style={{fontSize:12}}>Attendance Streak</span><h1>7 Days</h1><small>Keep it going 🔥</small></div>
+            <div style={{background:"linear-gradient(135deg,#6366f1,#a855f7)",color:"white",padding:18,borderRadius:14}}><span style={{fontSize:12}}>Pending Forms</span><h1>{forms.filter(f=>f.status==="PENDING").length}</h1><small>Awaiting approval</small></div>
+          </div>
+          <h4 style={{margin:"16px 0 10px"}}>Quick Actions</h4>
+          <div className="grid">
+            <ActionCard icon="📷" title="Mark Attendance" desc="Face Recognition • Live Camera" onClick={()=>setShowFace(true)} />
+            <ActionCard icon="🗓️" title="View Calendar" desc="Daily / monthly record" onClick={()=>{setPage("cal"); loadAttendance();}} />
+            <ActionCard icon="📝" title="Applied Forms" desc="Scholarship • Leave • Other" onClick={()=>{setPage("cal"); loadForms();}} />
+            <ActionCard icon="👤" title="Profile" desc="View full profile" onClick={()=>setShowProfile(true)} />
+            <ActionCard icon="🔒" title="Change Password" desc="Update securely" onClick={()=>setShowPass(true)} />
+            <ActionCard icon="📊" title="Download Report" desc="PDF / CSV" onClick={downloadReport} />
+          </div>
+          <div style={{background:"white",borderRadius:14,padding:16,marginTop:14,border:"1px solid #e2e8f0"}}>
+            <h4>Attendance by Subject</h4>
+            {[{n:"Mathematics",p:92,c:"#4f46e5"},{n:"Computer Science",p:88,c:"#22c55e"},{n:"Physics",p:78,c:"#f97316"},{n:"English",p:95,c:"#a855f7"}].map(s=>(
+              <div key={s.n} style={{marginTop:12}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12}}><span>{s.n}</span><b>{s.p}%</b></div><div style={{height:8,background:"#f1f5f9",borderRadius:10,marginTop:5}}><div style={{width:`${s.p}%`,height:"100%",background:s.c,borderRadius:10}}></div></div></div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {showProfile && <ProfileModal/>}
+      {showPass && <Modal onClose={()=>setShowPass(false)}><div style={{padding:24}}><h3>🔒 Change Password</h3><label>Old Password</label><input type="password" value={oldPass} onChange={e=>setOldPass(e.target.value)} /><label>New Password</label><input type="password" value={newPass} onChange={e=>setNewPass(e.target.value)} /><button className="btn" onClick={changePassword}>Update Password</button></div></Modal>}
+      {showFace && <Modal onClose={()=>setShowFace(false)}><div style={{padding:28,textAlign:"center"}}><div style={{fontSize:70}}>📷</div><h3>Face Scan</h3><p style={{fontSize:13}}>Camera wala part baad me add karenge.</p><button className="btn" onClick={()=>setShowFace(false)}>Close</button></div></Modal>}
+    </div></div>
+  );
+
+  return (
+    <div className="page"><div className="dash-wrap">
+      <div style={{background:"white",display:"flex",justifyContent:"space-between",alignItems:"center",padding:"16px 22px",borderBottom:"1px solid #eef2ff"}}>
+        <div style={{display:"flex",gap:6,alignItems:"center"}}><b style={{color:"#4f46e5",marginRight:10}}>🎓 CollegeAttend</b>
+          <NavButton active={page==="dash"} onClick={()=>setPage("dash")}>Dashboard</NavButton>
+          <NavButton active={page==="cal"} onClick={()=>{setPage("cal"); loadAttendance();}}>Attendance</NavButton>
+          <NavButton active={page==="cal"} onClick={()=>setPage("cal")}>Calendar</NavButton>
+          <NavButton active={page==="home"} onClick={()=>setPage("home")}>Home</NavButton>
+        </div>
+        <button onClick={()=>setPage("dash")} style={{padding:"8px 16px",border:"none",background:"#4f46e5",color:"white",borderRadius:10,cursor:"pointer"}}>← Back to Dashboard</button>
+      </div>
+      <div style={{padding:22}}>
+        <div style={{background:"white",borderRadius:20,padding:22}}>
+          <div style={{display:"flex",justifyContent:"space-between"}}><h2>Attendance</h2><span>Oct 2024 ▾</span></div>
+          <div style={{background:"#eef2ff",padding:16,borderRadius:14,margin:"16px 0"}}><small>Attendance Percentage</small><h1 style={{color:"#111",margin:0,fontSize:36}}>87%</h1></div>
+          <div className="cal-grid">
+            <div className="cal"><b>October 2024</b><div className="dates">{[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31].map(d=><div key={d} className={d===20?"today":d===5?"absent":"present"}>{d}</div>)}</div></div>
+            <div className="forms"><b>Applied Forms</b><label>Apply New Form</label><select value={formType} onChange={e=>setFormType(e.target.value)}><option>Scholarship Form</option><option>Leave Form</option><option>Exam Form</option><option>Bonafide Certificate</option></select><button className="btn" onClick={applyForm}>Apply Form</button><div style={{marginTop:12}}>{forms.map(f=><div key={f.id} style={{padding:"8px 0",fontSize:12}}>📝 {f.form_type} - <b>{f.status}</b></div>)}</div></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  );
+}
