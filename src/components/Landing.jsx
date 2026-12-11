@@ -31,12 +31,12 @@ export default function Landing({ onLogin, onRegister }) {
   ];
 
   const placedStudents = [
-    { name: "Akash Kori", company: "Pradeek IT & Engineering Services", pkg: "Package - 3 LPA", img: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400" },
-    { name: "Ram Sharma", company: "Pradeek IT & Engineering Services", pkg: "Package - 3 LPA", img: "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400" },
-    { name: "Rohit Dhanwashi", company: "Pradeek IT & Engineering Services", pkg: "Package - 3 LPA", img: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400" },
-    { name: "Rahul Kumar Yadav", company: "Kishore Industries Pvt Ltd", pkg: "Package - 3 LPA", img: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=400" },
-    { name: "Prince Kumar", company: "Kishore Industries Pvt Ltd", pkg: "Package - 3 LPA", img: "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=400" },
-    { name: "Shivam Bardewar", company: "Kishore Industries Pvt Ltd", pkg: "Package - 3 LPA", img: "https://images.unsplash.com/photo-1504257432389-52343af06ae3?w=400" },
+    { name: "Akash Kori", company: "Pradeek IT & Engineering Services", pkg: "Package - 3 LPA", img: "https://www.surabhigroup.org/assets/image-2/placements/1.png" },
+    { name: "Ram Sharma", company: "Pradeek IT & Engineering Services", pkg: "Package - 3 LPA", img: "https://www.surabhigroup.org/assets/image-2/placements/2.png" },
+    { name: "Rohit Dhanwashi", company: "Pradeek IT & Engineering Services", pkg: "Package - 3 LPA", img: "https://www.surabhigroup.org/assets/image-2/placements/3.png" },
+    { name: "Rahul Kumar Yadav", company: "Kishore Industries Pvt Ltd", pkg: "Package - 3 LPA", img: "https://www.surabhigroup.org/assets/image-2/placements/4.png" },
+    { name: "Prince Kumar", company: "Kishore Industries Pvt Ltd", pkg: "Package - 3 LPA", img: "https://www.surabhigroup.org/assets/image-2/placements/5.png" },
+    { name: "Shivam Bardewar", company: "Kishore Industries Pvt Ltd", pkg: "Package - 3 LPA", img: "https://www.surabhigroup.org/assets/image-2/placements/6.png" },
   ];
 
   return (
