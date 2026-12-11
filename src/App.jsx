@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import Landing from "./components/Landing.jsx";
 import { PrimaryButton, SecondaryButton, NavButton, ActionCard } from "./components/Buttons.jsx";
 const API = "http://127.0.0.1:8000";
@@ -23,6 +23,35 @@ export default function App() {
   const [newPass, setNewPass] = useState("");
   const [showFace, setShowFace] = useState(false);
 
+  // ===== FACE CAPTURE WALA PART =====
+  const [faceImage, setFaceImage] = useState("");
+  const [cameraOn, setCameraOn] = useState(false);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+
+  async function startCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      streamRef.current = stream;
+      setCameraOn(true);
+      setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream; }, 100);
+    } catch { alert("Camera permission de bhai!"); }
+  }
+  function stopCamera() {
+    if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
+    setCameraOn(false);
+  }
+  function captureFace() {
+    const video = videoRef.current;
+    if (!video) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    const img = canvas.toDataURL("image/jpeg", 0.8);
+    setFaceImage(img);
+    stopCamera();
+  }
+
   const initials = (user?.name || name || "Paras Yadav").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
 
   function goLogin() { setMode("login"); setMsg(""); setPage("login"); window.scrollTo(0,0); }
@@ -31,15 +60,16 @@ export default function App() {
   async function doAuth() {
     if (!roll_no.trim()) { setMsg("Pehle Roll No daal bhai!"); return; }
     if (mode === "reg" && !name.trim()) { setMsg("Name bhi daal!"); return; }
+    if (mode === "reg" && !faceImage) { setMsg("Pehle Face Capture kar bhai! 📷"); return; }
     const pass = password || `${roll_no}@123`;
     setLoading(true); setMsg("Please wait...");
     try {
       const url = mode === "reg" ? "/auth/register" : "/auth/login";
-      const body = mode === "reg" ? { roll_no, name, branch, year, password: pass } : { roll_no, password: pass };
+      const body = mode === "reg" ? { roll_no, name, branch, year, password: pass, face_image: faceImage } : { roll_no, password: pass };
       const r = await fetch(API + url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) { setMsg(d.detail || "Error"); setLoading(false); return; }
-      if (mode === "reg") { setMsg("Registered! Ab Login kar."); setMode("login"); }
+      if (mode === "reg") { setMsg("Registered! Ab Login kar."); setMode("login"); setFaceImage(""); }
       else { setUser(d.student); setMsg(""); setPage("dash"); loadForms(roll_no); loadAttendance(roll_no); }
     } catch { setMsg("Backend nahi chal raha! uvicorn chalu hai?"); }
     setLoading(false);
@@ -80,7 +110,6 @@ export default function App() {
     </Modal>
   );
 
-  // ===== HOME - SURABHI WALA FRONT PAGE =====
   if (page === "home") return <Landing onLogin={goLogin} onRegister={goRegister} />;
 
   if (page === "login") return (
@@ -94,6 +123,31 @@ export default function App() {
           <label>Roll No</label><input value={roll_no} onChange={e=>setRoll(e.target.value)} placeholder="eg. 21CS10045" />
           {mode==="reg" && (<><label>Name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="eg. Alex Johnson" /><label>Branch</label><select value={branch} onChange={e=>setBranch(e.target.value)}><option>CSE</option><option>ECE</option><option>ME</option><option>CE</option></select><label>Year</label><select value={year} onChange={e=>setYear(e.target.value)}><option>1st</option><option>2nd</option><option>3rd</option><option>4th</option></select></>)}
           <label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••" />
+
+          {/* ===== FACE CAPTURE - SIRF REGISTER ME ===== */}
+          {mode==="reg" && (
+            <div style={{marginTop:12,border:"1px dashed #c7d2fe",borderRadius:12,padding:12,background:"#eef2ff"}}>
+              <label style={{margin:0}}>📷 Face Capture - Compulsory</label>
+              {!cameraOn && !faceImage && <button type="button" onClick={startCamera} style={{width:"100%",padding:10,marginTop:8,border:"none",borderRadius:10,background:"#4f46e5",color:"white",fontWeight:700,cursor:"pointer"}}>📷 Open Camera</button>}
+              {cameraOn && (
+                <div>
+                  <video ref={videoRef} autoPlay playsInline style={{width:"100%",borderRadius:10,marginTop:8,background:"black"}} />
+                  <div style={{display:"flex",gap:8,marginTop:8}}>
+                    <button type="button" onClick={captureFace} style={{flex:1,padding:10,border:"none",borderRadius:10,background:"#22c55e",color:"white",fontWeight:700,cursor:"pointer"}}>✅ Capture Face</button>
+                    <button type="button" onClick={stopCamera} style={{flex:1,padding:10,border:"none",borderRadius:10,background:"#ef4444",color:"white",fontWeight:700,cursor:"pointer"}}>Close</button>
+                  </div>
+                </div>
+              )}
+              {faceImage && (
+                <div style={{textAlign:"center"}}>
+                  <img src={faceImage} alt="captured" style={{width:120,height:120,objectFit:"cover",borderRadius:12,marginTop:8,border:"3px solid #22c55e"}} />
+                  <p style={{fontSize:12,color:"#16a34a",fontWeight:700,margin:"6px 0"}}>✅ Face Captured!</p>
+                  <button type="button" onClick={()=>setFaceImage("")} style={{padding:"6px 12px",border:"none",borderRadius:8,background:"white",cursor:"pointer",fontWeight:600}}>🔄 Retake</button>
+                </div>
+              )}
+            </div>
+          )}
+
           <button className="btn" onClick={doAuth} disabled={loading}>{loading ? "Please wait..." : mode==="reg"?"Register":"Login"}</button>
           <div style={{textAlign:"center",marginTop:10,fontSize:12,fontWeight:600,color:"green"}}>{msg}</div>
         </div>
