@@ -1,9 +1,8 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import Landing from "./components/Landing.jsx";
 import { PrimaryButton, SecondaryButton, NavButton, ActionCard } from "./components/Buttons.jsx";
+import { loadFaceModel, getFaceDescriptor, getGPS } from "./utils/face.js";
 
-// FIX 1: Local pe localhost, Live pe Vercel wala backend
-// Vercel pe ja ke VITE_BACKEND_URL = https://cl-web-2.vercel.app daal dena
 const API = import.meta.env.VITE_BACKEND_URL || " https://clweb2-eight.vercel.app";
 
 export default function App() {
@@ -26,11 +25,19 @@ export default function App() {
   const [newPass, setNewPass] = useState("");
   const [showFace, setShowFace] = useState(false);
 
-  // ===== FACE CAPTURE WALA PART =====
+  // ===== FACE + GPS STATE - NEW =====
   const [faceImage, setFaceImage] = useState("");
+  const [faceDescriptor, setFaceDescriptor] = useState(null);
   const [cameraOn, setCameraOn] = useState(false);
+  const [scanMsg, setScanMsg] = useState("");
+  const [distance, setDistance] = useState(null);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const scanVideoRef = useRef(null);
+  const scanStreamRef = useRef(null);
+
+  // Model ek baar load hoga
+  useEffect(() => { loadFaceModel().catch(()=>{}); }, []);
 
   async function startCamera() {
     try {
@@ -44,15 +51,62 @@ export default function App() {
     if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
     setCameraOn(false);
   }
-  function captureFace() {
+  async function captureFace() {
     const video = videoRef.current;
     if (!video) return;
+    try {
+      const desc = await getFaceDescriptor(video);
+      setFaceDescriptor(desc);
+    } catch (e) {
+      alert(e.message);
+      return;
+    }
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth; canvas.height = video.videoHeight;
     canvas.getContext("2d").drawImage(video, 0, 0);
     const img = canvas.toDataURL("image/jpeg", 0.8);
     setFaceImage(img);
     stopCamera();
+  }
+
+  // ===== ATTENDANCE SCAN CAMERA - NEW =====
+  async function startScanCamera() {
+    setScanMsg("Camera khul raha hai...");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      scanStreamRef.current = stream;
+      setTimeout(() => { if (scanVideoRef.current) scanVideoRef.current.srcObject = stream; }, 100);
+      setScanMsg("Face ko seedha rakho, phir Mark Attendance dabao");
+    } catch { setScanMsg("Camera permission de bhai!"); }
+  }
+  function stopScanCamera() {
+    if (scanStreamRef.current) scanStreamRef.current.getTracks().forEach(t => t.stop());
+    scanStreamRef.current = null;
+  }
+  async function checkDistanceOnly() {
+    try {
+      const gps = await getGPS();
+      const r = await fetch(API + "/attendance/check-distance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(gps) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || "Error");
+      setDistance(d.distance_meters);
+      setScanMsg(d.inside ? `✅ College ke andar ho - ${d.distance_meters}m` : `❌ College se bahar ho - ${d.distance_meters}m door ho`);
+    } catch (e) { setScanMsg(e.message); }
+  }
+  async function markAttendance() {
+    setScanMsg("GPS + Face check ho raha hai, ruk ja...");
+    setLoading(true);
+    try {
+      const gps = await getGPS();
+      const desc = await getFaceDescriptor(scanVideoRef.current);
+      const r = await fetch(API + "/attendance/face-scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roll_no: roll_no.trim(), face_descriptor: desc, latitude: gps.latitude, longitude: gps.longitude }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || "Attendance nahi lagi");
+      setScanMsg(`✅ Attendance Marked! ${d.distance_meters}m - ${d.time}`);
+      stopScanCamera();
+      loadAttendance(roll_no);
+    } catch (e) { setScanMsg("❌ " + e.message); }
+    setLoading(false);
   }
 
   const initials = (user?.name || name || "Paras Yadav").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
@@ -64,18 +118,18 @@ export default function App() {
     if (!roll_no.trim()) { setMsg("Pehle Roll No daal bhai!"); return; }
     if (mode === "reg" && !name.trim()) { setMsg("Name bhi daal!"); return; }
     if (mode === "reg" && !faceImage) { setMsg("Pehle Face Capture kar bhai! 📷"); return; }
-    // FIX 2: Default password HATA DIYA - ab password compulsory hai
     if (!password.trim()) { setMsg("Password dena zaroori hai!"); return; }
     if (password.length < 6) { setMsg("Password kam se kam 6 character ka rakho"); return; }
     const pass = password;
     setLoading(true); setMsg("Please wait...");
     try {
       const url = mode === "reg" ? "/auth/register" : "/auth/login";
-      const body = mode === "reg" ? { roll_no: roll_no.trim(), name, branch, year, password: pass, face_image: faceImage } : { roll_no: roll_no.trim(), password: pass };
+      // NEW - register me face_descriptor bhi bhejenge
+      const body = mode === "reg" ? { roll_no: roll_no.trim(), name, branch, year, password: pass, face_image: faceImage, face_descriptor: faceDescriptor } : { roll_no: roll_no.trim(), password: pass };
       const r = await fetch(API + url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) { setMsg(d.detail || "Error"); setLoading(false); return; }
-      if (mode === "reg") { setMsg("Registered! Ab Login kar."); setMode("login"); setFaceImage(""); setPassword(""); }
+      if (mode === "reg") { setMsg("Registered! Ab Login kar."); setMode("login"); setFaceImage(""); setFaceDescriptor(null); setPassword(""); }
       else { setUser(d.student); setMsg(""); setPage("dash"); loadForms(roll_no); loadAttendance(roll_no); }
     } catch { setMsg("Backend nahi chal raha! Vercel pe DATABASE_URL check kar."); }
     setLoading(false);
@@ -130,7 +184,6 @@ export default function App() {
           <label>Roll No</label><input value={roll_no} onChange={e=>setRoll(e.target.value)} placeholder="eg. 21CS10045" />
           {mode==="reg" && (<><label>Name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="eg. Alex Johnson" /><label>Branch</label><select value={branch} onChange={e=>setBranch(e.target.value)}><option>CSE</option><option>ECE</option><option>ME</option><option>CE</option></select><label>Year</label><select value={year} onChange={e=>setYear(e.target.value)}><option>1st</option><option>2nd</option><option>3rd</option><option>4th</option></select></>)}
           <label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Min 6 character" />
-
           {mode==="reg" && (
             <div style={{marginTop:12,border:"1px dashed #c7d2fe",borderRadius:12,padding:12,background:"#eef2ff"}}>
               <label style={{margin:0}}>📷 Face Capture - Compulsory</label>
@@ -148,12 +201,11 @@ export default function App() {
                 <div style={{textAlign:"center"}}>
                   <img src={faceImage} alt="captured" style={{width:120,height:120,objectFit:"cover",borderRadius:12,marginTop:8,border:"3px solid #22c55e"}} />
                   <p style={{fontSize:12,color:"#16a34a",fontWeight:700,margin:"6px 0"}}>✅ Face Captured!</p>
-                  <button type="button" onClick={()=>setFaceImage("")} style={{padding:"6px 12px",border:"none",borderRadius:8,background:"white",cursor:"pointer",fontWeight:600}}>🔄 Retake</button>
+                  <button type="button" onClick={()=>{setFaceImage(""); setFaceDescriptor(null);}} style={{padding:"6px 12px",border:"none",borderRadius:8,background:"white",cursor:"pointer",fontWeight:600}}>🔄 Retake</button>
                 </div>
               )}
             </div>
           )}
-
           <button className="btn" onClick={doAuth} disabled={loading}>{loading ? "Please wait..." : mode==="reg"?"Register":"Login"}</button>
           <div style={{textAlign:"center",marginTop:10,fontSize:12,fontWeight:600,color:"green"}}>{msg}</div>
         </div>
@@ -199,7 +251,7 @@ export default function App() {
           </div>
           <h4 style={{margin:"16px 0 10px"}}>Quick Actions</h4>
           <div className="grid">
-            <ActionCard icon="📷" title="Mark Attendance" desc="Face Recognition • Live Camera" onClick={()=>setShowFace(true)} />
+            <ActionCard icon="📷" title="Mark Attendance" desc="Face Recognition • Live Camera" onClick={()=>{setShowFace(true); setScanMsg(""); setDistance(null); setTimeout(startScanCamera, 200);}} />
             <ActionCard icon="🗓️" title="View Calendar" desc="Daily / monthly record" onClick={()=>{setPage("cal"); loadAttendance();}} />
             <ActionCard icon="📝" title="Applied Forms" desc="Scholarship • Leave • Other" onClick={()=>{setPage("cal"); loadForms();}} />
             <ActionCard icon="👤" title="Profile" desc="View full profile" onClick={()=>setShowProfile(true)} />
@@ -216,7 +268,17 @@ export default function App() {
       </div>
       {showProfile && <ProfileModal/>}
       {showPass && <Modal onClose={()=>setShowPass(false)}><div style={{padding:24}}><h3>🔒 Change Password</h3><label>Old Password</label><input type="password" value={oldPass} onChange={e=>setOldPass(e.target.value)} /><label>New Password</label><input type="password" value={newPass} onChange={e=>setNewPass(e.target.value)} /><button className="btn" onClick={changePassword}>Update Password</button></div></Modal>}
-      {showFace && <Modal onClose={()=>setShowFace(false)}><div style={{padding:28,textAlign:"center"}}><div style={{fontSize:70}}>📷</div><h3>Face Scan</h3><p style={{fontSize:13}}>Camera wala part baad me add karenge.</p><button className="btn" onClick={()=>setShowFace(false)}>Close</button></div></Modal>}
+      {showFace && <Modal onClose={()=>{setShowFace(false); stopScanCamera();}}><div style={{padding:24,textAlign:"center"}}>
+        <h3>📷 Face + GPS Attendance</h3>
+        <video ref={scanVideoRef} autoPlay playsInline style={{width:"100%",borderRadius:12,background:"black",marginTop:10}} />
+        <p style={{fontSize:12,margin:"10px 0",minHeight:18}}>{scanMsg}</p>
+        {distance !== null && <p style={{fontSize:12,fontWeight:700}}>Distance: {distance}m (100m ke andar hona chahiye)</p>}
+        <div style={{display:"flex",gap:8}}>
+          <button className="btn" onClick={checkDistanceOnly} style={{flex:1}}>📍 Check Distance</button>
+          <button className="btn" onClick={markAttendance} disabled={loading} style={{flex:1,background:"#22c55e"}}>{loading ? "Checking..." : "✅ Mark Attendance"}</button>
+        </div>
+        <button onClick={()=>{setShowFace(false); stopScanCamera();}} style={{marginTop:10,padding:"8px 16px",border:"none",background:"#e2e8f0",borderRadius:10,cursor:"pointer"}}>Close</button>
+      </div></Modal>}
     </div></div>
   );
 
@@ -226,7 +288,7 @@ export default function App() {
         <div style={{display:"flex",gap:6,alignItems:"center"}}><b style={{color:"#4f46e5",marginRight:10}}>🎓 CollegeAttend</b>
           <NavButton active={page==="dash"} onClick={()=>setPage("dash")}>Dashboard</NavButton>
           <NavButton active={page==="cal"} onClick={()=>{setPage("cal"); loadAttendance();}}>Attendance</NavButton>
-          <NavButton active={page==="cal"} onClick={()=>setPage("cal")}>Calendar</NavButton>
+          <NavButton active={page==="cal"} onClick={()=>{setPage("cal")}}>Calendar</NavButton>
           <NavButton active={page==="home"} onClick={()=>setPage("home")}>Home</NavButton>
         </div>
         <button onClick={()=>setPage("dash")} style={{padding:"8px 16px",border:"none",background:"#4f46e5",color:"white",borderRadius:10,cursor:"pointer"}}>← Back to Dashboard</button>
