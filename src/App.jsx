@@ -1,7 +1,10 @@
 import { useState, useRef } from "react";
 import Landing from "./components/Landing.jsx";
 import { PrimaryButton, SecondaryButton, NavButton, ActionCard } from "./components/Buttons.jsx";
-const API = "http://127.0.0.1:8000";
+
+// FIX 1: Local pe localhost, Live pe Vercel wala backend
+// Vercel pe ja ke VITE_BACKEND_URL = https://cl-web-2.vercel.app daal dena
+const API = import.meta.env.VITE_BACKEND_URL || "http://127.0.0.1:8000";
 
 export default function App() {
   const [page, setPage] = useState("home");
@@ -61,17 +64,20 @@ export default function App() {
     if (!roll_no.trim()) { setMsg("Pehle Roll No daal bhai!"); return; }
     if (mode === "reg" && !name.trim()) { setMsg("Name bhi daal!"); return; }
     if (mode === "reg" && !faceImage) { setMsg("Pehle Face Capture kar bhai! 📷"); return; }
-    const pass = password || `${roll_no}@123`;
+    // FIX 2: Default password HATA DIYA - ab password compulsory hai
+    if (!password.trim()) { setMsg("Password dena zaroori hai!"); return; }
+    if (password.length < 6) { setMsg("Password kam se kam 6 character ka rakho"); return; }
+    const pass = password;
     setLoading(true); setMsg("Please wait...");
     try {
       const url = mode === "reg" ? "/auth/register" : "/auth/login";
-      const body = mode === "reg" ? { roll_no, name, branch, year, password: pass, face_image: faceImage } : { roll_no, password: pass };
+      const body = mode === "reg" ? { roll_no: roll_no.trim(), name, branch, year, password: pass, face_image: faceImage } : { roll_no: roll_no.trim(), password: pass };
       const r = await fetch(API + url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (!r.ok) { setMsg(d.detail || "Error"); setLoading(false); return; }
-      if (mode === "reg") { setMsg("Registered! Ab Login kar."); setMode("login"); setFaceImage(""); }
+      if (mode === "reg") { setMsg("Registered! Ab Login kar."); setMode("login"); setFaceImage(""); setPassword(""); }
       else { setUser(d.student); setMsg(""); setPage("dash"); loadForms(roll_no); loadAttendance(roll_no); }
-    } catch { setMsg("Backend nahi chal raha! uvicorn chalu hai?"); }
+    } catch { setMsg("Backend nahi chal raha! Vercel pe DATABASE_URL check kar."); }
     setLoading(false);
   }
   async function loadForms(rno = roll_no) { try { const r = await fetch(`${API}/forms?roll_no=${rno}`); const data = await r.json(); if (Array.isArray(data)) setForms(data); } catch {} }
@@ -79,6 +85,7 @@ export default function App() {
   async function applyForm() { const r = await fetch(API + "/forms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roll_no, form_type: formType }) }); if (r.ok) loadForms(); }
   async function changePassword() {
     if (!oldPass || !newPass) { alert("Dono password daal"); return; }
+    if (newPass.length < 6) { alert("Naya password kam se kam 6 character ka rakho"); return; }
     const r = await fetch(API + "/auth/change-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roll_no, old_password: oldPass, new_password: newPass }) });
     const d = await r.json();
     if (r.ok) { setShowPass(false); setOldPass(""); setNewPass(""); alert("Password Changed!"); } else alert(d.detail || "Error");
@@ -122,9 +129,8 @@ export default function App() {
           <h3>{mode==="reg"?"Create Your Student Account":"Welcome Back"}</h3>
           <label>Roll No</label><input value={roll_no} onChange={e=>setRoll(e.target.value)} placeholder="eg. 21CS10045" />
           {mode==="reg" && (<><label>Name</label><input value={name} onChange={e=>setName(e.target.value)} placeholder="eg. Alex Johnson" /><label>Branch</label><select value={branch} onChange={e=>setBranch(e.target.value)}><option>CSE</option><option>ECE</option><option>ME</option><option>CE</option></select><label>Year</label><select value={year} onChange={e=>setYear(e.target.value)}><option>1st</option><option>2nd</option><option>3rd</option><option>4th</option></select></>)}
-          <label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••" />
+          <label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Min 6 character" />
 
-          {/* ===== FACE CAPTURE - SIRF REGISTER ME ===== */}
           {mode==="reg" && (
             <div style={{marginTop:12,border:"1px dashed #c7d2fe",borderRadius:12,padding:12,background:"#eef2ff"}}>
               <label style={{margin:0}}>📷 Face Capture - Compulsory</label>
