@@ -4,7 +4,7 @@ import { PrimaryButton, SecondaryButton, NavButton, ActionCard } from "./compone
 
 // FIX 1: Local pe localhost, Live pe Vercel wala backend
 // Vercel pe ja ke VITE_BACKEND_URL = https://cl-web-2.vercel.app daal dena
-const API = import.meta.env.VITE_BACKEND_URL || "http://127.0.0.1:8000";
+const API = import.meta.env.VITE_BACKEND_URL || " https://cl-web-2.vercel.app";
 
 export default function App() {
   const [page, setPage] = useState("home");
